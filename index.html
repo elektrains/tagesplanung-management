@@ -1925,6 +1925,42 @@ function knStammFahrzeug(emp){
   return beste?Number(beste):null;
 }
 
+// Welche Tageshälfte belegt ein Kalendereintrag? Mehr als eine Stunde vor 12 Uhr
+// zählt als Vormittag, mehr als eine Stunde danach als Nachmittag – so bleibt
+// "07:00–13:00" ein Vormittag, obwohl er über Mittag reicht. Kürzere Termine
+// gehören in die Hälfte, in der ihre Mitte liegt.
+function knMinuten(hhmm){
+  const m=/^(\d{1,2}):(\d{2})/.exec(hhmm||'');
+  return m?Number(m[1])*60+Number(m[2]):null;
+}
+function knHaelften(e){
+  const von=knMinuten(e.von);
+  if(von==null)return {vm:true,nm:true};
+  let bis=knMinuten(e.bis);
+  if(bis==null||bis<von)bis=von;
+  const MITTAG=12*60;
+  const vm=Math.max(0,Math.min(bis,MITTAG)-von), nm=Math.max(0,bis-Math.max(von,MITTAG));
+  if(vm>60||nm>60)return {vm:vm>60,nm:nm>60};
+  return (von+bis)/2<MITTAG?{vm:true,nm:false}:{vm:false,nm:true};
+}
+// Zwei Baustellen am selben Tag, sauber auf Vor- und Nachmittag verteilt: dann
+// zwei Zeilen mit X1 und X2, wie von Hand geplant ("OSZ" X1, "Rittener" X2).
+// Überschneiden sie sich, gibt es null zurück, und es bleibt bei EINER Zeile
+// "OSZ/Rittener" – welche Hälfte wohin gehört, weiss dann nur der Planer.
+// Ist eine Hälfte laut Kalender frei (X1 = arbeitet nur VM), zählt nur die andere.
+function knAufVormittagNachmittag(namen,haelften,haelfte){
+  if(namen.length<2)return null;
+  const nurVm=haelfte==='X1', nurNm=haelfte==='X2';
+  const im=namen.map(n=>({n,vm:haelften[n].vm&&!nurNm,nm:haelften[n].nm&&!nurVm}))
+    .filter(x=>x.vm||x.nm);
+  if(!im.length)return null;
+  if(im.length===1)return {[im[0].n]:haelfte||'X'};
+  if(im.filter(x=>x.vm).length>1||im.filter(x=>x.nm).length>1)return null;
+  const r={};
+  im.forEach(x=>{r[x.n]=x.vm?'X1':'X2';});
+  return r;
+}
+
 function knVorschlaegeBauen(tagesDaten,datum){
   const plan=getDayPlan(datum||state.selectedDate);
   const bekannt=knBekannteBaustellen();
@@ -1942,24 +1978,59 @@ function knVorschlaegeBauen(tagesDaten,datum){
     if(nurStatus.includes(emp))return;
     if(!d.einsaetze||!d.einsaetze.length)return;
     let namen=[];
-    d.einsaetze.forEach(e=>{const n=knBaustelleAusTitel(e.titel,bekannt);if(n&&namen.indexOf(n)<0)namen.push(n);});
+    const haelften={};
+    d.einsaetze.forEach(e=>{
+      const n=knBaustelleAusTitel(e.titel,bekannt);if(!n)return;
+      if(namen.indexOf(n)<0)namen.push(n);
+      const h=knHaelften(e),p=haelften[n]=haelften[n]||{vm:false,nm:false};
+      p.vm=p.vm||h.vm;p.nm=p.nm||h.nm;
+    });
     // "Tertianum" neben "Tertianum/Schulhaus Gampelen" – der längere Name gewinnt
-    namen=namen.filter(a=>!namen.some(b=>b!==a&&b.toLowerCase().indexOf(a.toLowerCase())>=0));
+    // und übernimmt die Tageshälften des kürzeren
+    namen=namen.filter(a=>{
+      const b=namen.filter(b=>b!==a&&b.toLowerCase().indexOf(a.toLowerCase())>=0)
+        .sort((x,y)=>y.length-x.length)[0];
+      if(b){haelften[b].vm=haelften[b].vm||haelften[a].vm;haelften[b].nm=haelften[b].nm||haelften[a].nm;}
+      return !b;
+    });
     if(!namen.length)return;
+    const verteilt=knAufVormittagNachmittag(namen,haelften,d.haelfte);
+    if(verteilt){
+      Object.keys(verteilt).forEach(n=>{(gruppen[n]=gruppen[n]||{})[emp]=verteilt[n];});
+      return;
+    }
     // Dieselbe Baustelle ergibt EINE Zeile mit mehreren X, nicht eine Zeile pro Mann
     const name=namen.join('/');
     (gruppen[name]=gruppen[name]||{})[emp]=d.haelfte||'X';
   });
 
+  // Zuerst die Zeilen vergeben, die schon so heissen. Sonst holt sich bei einem
+  // geteilten Tag die eine Baustelle über "Monteur steht schon drauf" die Zeile der
+  // anderen und benennt sie um. Jede Zeile wird höchstens einmal vergeben.
+  const belegt=new Set(), perName={};
+  Object.keys(gruppen).forEach(name=>{
+    const i=sites.findIndex((s,j)=>!belegt.has(j)&&(s.name||'').trim().toLowerCase()===name.toLowerCase());
+    if(i>=0){perName[name]=i;belegt.add(i);}
+  });
+  const neueFahrzeuge=new Set();
   Object.keys(gruppen).forEach(name=>{
     const zuteilung=gruppen[name];
     const emps=Object.keys(zuteilung).sort((a,b)=>knEmpRang(a)-knEmpRang(b));
     const gleich=s=>(s.name||'').trim().toLowerCase()===name.toLowerCase();
     // 1. Zeile mit diesem Namen  2. Zeile, auf der der Monteur schon steht  3. sein Stammfahrzeug
-    let idx=sites.findIndex(gleich);
-    if(idx<0)idx=sites.findIndex(s=>emps.some(e=>(s.assignments||{})[e]));
-    const fahrzeug=knStammFahrzeug(emps[0]);
-    if(idx<0&&fahrzeug!=null)idx=sites.findIndex(s=>s.vehicle===fahrzeug&&!(s.name||'').trim());
+    let idx=name in perName?perName[name]:-1;
+    if(idx<0)idx=sites.findIndex((s,j)=>!belegt.has(j)&&emps.some(e=>(s.assignments||{})[e]));
+    let fahrzeug=knStammFahrzeug(emps[0]);
+    if(idx<0&&fahrzeug!=null)idx=sites.findIndex((s,j)=>!belegt.has(j)&&s.vehicle===fahrzeug&&!(s.name||'').trim());
+    if(idx>=0)belegt.add(idx);
+    // Neue Zeile, deren Fahrzeug schon auf einer anderen steht (typisch: die zweite
+    // Tageshälfte desselben Monteurs): das Fahrzeug eines anderen Monteurs dieser
+    // Zeile nehmen, sonst lieber keins als zweimal dasselbe
+    if(idx<0){
+      const frei=fz=>fz!=null&&!sites.some(s=>s.vehicle===fz)&&!neueFahrzeuge.has(fz);
+      fahrzeug=emps.map(knStammFahrzeug).find(frei);
+      if(fahrzeug==null)fahrzeug=null;else neueFahrzeuge.add(fahrzeug);
+    }
     // Steht schon alles richtig? Dann nichts vorschlagen.
     if(idx>=0&&gleich(sites[idx])&&emps.every(e=>(sites[idx].assignments||{})[e]===zuteilung[e]))return;
     const alterName=idx>=0?(sites[idx].name||'').trim():'';
