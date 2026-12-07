@@ -280,7 +280,6 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--t
 .kn-kal-nurstatus{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--text3);white-space:nowrap;cursor:pointer;}
 .kn-vorschlag{display:flex;align-items:center;gap:8px;padding:6px 4px;font-size:12px;color:var(--text);border-bottom:1px solid var(--border);cursor:pointer;}
 .kn-vorschlag:last-child{border-bottom:none;}
-.kn-hinweis{display:block;font-size:10.5px;color:var(--text3);margin-top:2px;white-space:pre-line;}
 .kn-vorschlag:hover{background:var(--bg3);}
 .kn-pruef-tag{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 8px;font-size:12px;color:var(--text);border-bottom:1px solid var(--border);cursor:pointer;border-radius:4px;}
 .kn-pruef-tag:last-child{border-bottom:none;}
@@ -1926,47 +1925,13 @@ function knStammFahrzeug(emp){
   return beste?Number(beste):null;
 }
 
-// Welche Tageshälfte belegt ein Kalendereintrag? Mehr als eine Stunde vor 12 Uhr
-// zählt als Vormittag, mehr als eine Stunde danach als Nachmittag – so bleibt
-// "07:00–13:00" ein Vormittag, obwohl er über Mittag reicht. Kürzere Termine
-// gehören in die Hälfte, in der ihre Mitte liegt.
-function knMinuten(hhmm){
-  const m=/^(\d{1,2}):(\d{2})/.exec(hhmm||'');
-  return m?Number(m[1])*60+Number(m[2]):null;
-}
-function knHaelften(e){
-  const von=knMinuten(e.von);
-  if(von==null)return {vm:true,nm:true};
-  let bis=knMinuten(e.bis);
-  if(bis==null||bis<von)bis=von;
-  const MITTAG=12*60;
-  const vm=Math.max(0,Math.min(bis,MITTAG)-von), nm=Math.max(0,bis-Math.max(von,MITTAG));
-  if(vm>60||nm>60)return {vm:vm>60,nm:nm>60};
-  return (von+bis)/2<MITTAG?{vm:true,nm:false}:{vm:false,nm:true};
-}
-// Stehen am Vormittag andere Einträge als am Nachmittag, gibt es zwei Zeilen:
-// alles vom Vormittag mit X1, alles vom Nachmittag mit X2 – so, wie es von Hand
-// geplant wird ("Fenaco/Probst (Jost)/OSZ" X1, "OSZ/Gerbergasse" X2). Ein
-// Eintrag über den ganzen Tag steht dabei in beiden Zeilen.
-// Gleiche Einträge in beiden Hälften, oder nur eine Hälfte belegt: null, dann
-// bleibt es bei EINER Zeile mit X.
-// Ist eine Hälfte laut Kalender frei (X1 = arbeitet nur VM), zählt nur die andere.
-function knAufVormittagNachmittag(namen,haelften,haelfte){
-  const vm=namen.filter(n=>haelften[n].vm), nm=namen.filter(n=>haelften[n].nm);
-  if(haelfte==='X1')return vm.length?{[vm.join('/')]:'X1'}:null;
-  if(haelfte==='X2')return nm.length?{[nm.join('/')]:'X2'}:null;
-  if(!vm.length||!nm.length)return null;
-  if(vm.length===nm.length&&vm.every(n=>nm.indexOf(n)>=0))return null;
-  return {[vm.join('/')]:'X1',[nm.join('/')]:'X2'};
-}
-
 function knVorschlaegeBauen(tagesDaten,datum){
   const plan=getDayPlan(datum||state.selectedDate);
   const bekannt=knBekannteBaustellen();
   const nurStatus=state.kalenderStatusOnly||[];
   const sites=plan.sites||[];
   const v=[];
-  const gruppen={}, zeitHinweis={};
+  const gruppen={};
   Object.keys(tagesDaten||{}).forEach(emp=>{
     const d=tagesDaten[emp]||{};
     const jetzt=(plan.globalStatus||{})[emp]||'';
@@ -1977,65 +1942,24 @@ function knVorschlaegeBauen(tagesDaten,datum){
     if(nurStatus.includes(emp))return;
     if(!d.einsaetze||!d.einsaetze.length)return;
     let namen=[];
-    const haelften={};
-    d.einsaetze.forEach(e=>{
-      const n=knBaustelleAusTitel(e.titel,bekannt);if(!n)return;
-      if(namen.indexOf(n)<0)namen.push(n);
-      const h=knHaelften(e),p=haelften[n]=haelften[n]||{vm:false,nm:false};
-      p.vm=p.vm||h.vm;p.nm=p.nm||h.nm;
-    });
+    d.einsaetze.forEach(e=>{const n=knBaustelleAusTitel(e.titel,bekannt);if(n&&namen.indexOf(n)<0)namen.push(n);});
     // "Tertianum" neben "Tertianum/Schulhaus Gampelen" – der längere Name gewinnt
-    // und übernimmt die Tageshälften des kürzeren
-    namen=namen.filter(a=>{
-      const b=namen.filter(b=>b!==a&&b.toLowerCase().indexOf(a.toLowerCase())>=0)
-        .sort((x,y)=>y.length-x.length)[0];
-      if(b){haelften[b].vm=haelften[b].vm||haelften[a].vm;haelften[b].nm=haelften[b].nm||haelften[a].nm;}
-      return !b;
-    });
+    namen=namen.filter(a=>!namen.some(b=>b!==a&&b.toLowerCase().indexOf(a.toLowerCase())>=0));
     if(!namen.length)return;
-    const verteilt=knAufVormittagNachmittag(namen,haelften,d.haelfte);
-    if(verteilt){
-      Object.keys(verteilt).forEach(n=>{(gruppen[n]=gruppen[n]||{})[emp]=verteilt[n];});
-      return;
-    }
     // Dieselbe Baustelle ergibt EINE Zeile mit mehreren X, nicht eine Zeile pro Mann
     const name=namen.join('/');
     (gruppen[name]=gruppen[name]||{})[emp]=d.haelfte||'X';
-    // Mehrere Einträge und trotzdem nicht geteilt: die Uhrzeiten mitgeben, damit
-    // im Vorschlag zu sehen ist, warum (z.B. zwei Einträge über den ganzen Tag)
-    if(namen.length>1){
-      const zeiten=d.einsaetze.map(e=>(e.von||'?')+(e.bis?'–'+e.bis:'')+' '+knOhneProjektnummer(e.titel)).join(' · ');
-      (zeitHinweis[name]=zeitHinweis[name]||[]).push(emp+': '+zeiten);
-    }
   });
 
-  // Zuerst die Zeilen vergeben, die schon so heissen. Sonst holt sich bei einem
-  // geteilten Tag die eine Baustelle über "Monteur steht schon drauf" die Zeile der
-  // anderen und benennt sie um. Jede Zeile wird höchstens einmal vergeben.
-  const belegt=new Set(), perName={};
-  Object.keys(gruppen).forEach(name=>{
-    const i=sites.findIndex((s,j)=>!belegt.has(j)&&(s.name||'').trim().toLowerCase()===name.toLowerCase());
-    if(i>=0){perName[name]=i;belegt.add(i);}
-  });
-  const neueFahrzeuge=new Set();
   Object.keys(gruppen).forEach(name=>{
     const zuteilung=gruppen[name];
     const emps=Object.keys(zuteilung).sort((a,b)=>knEmpRang(a)-knEmpRang(b));
     const gleich=s=>(s.name||'').trim().toLowerCase()===name.toLowerCase();
     // 1. Zeile mit diesem Namen  2. Zeile, auf der der Monteur schon steht  3. sein Stammfahrzeug
-    let idx=name in perName?perName[name]:-1;
-    if(idx<0)idx=sites.findIndex((s,j)=>!belegt.has(j)&&emps.some(e=>(s.assignments||{})[e]));
-    let fahrzeug=knStammFahrzeug(emps[0]);
-    if(idx<0&&fahrzeug!=null)idx=sites.findIndex((s,j)=>!belegt.has(j)&&s.vehicle===fahrzeug&&!(s.name||'').trim());
-    if(idx>=0)belegt.add(idx);
-    // Neue Zeile, deren Fahrzeug schon auf einer anderen steht (typisch: die zweite
-    // Tageshälfte desselben Monteurs): das Fahrzeug eines anderen Monteurs dieser
-    // Zeile nehmen, sonst lieber keins als zweimal dasselbe
-    if(idx<0){
-      const frei=fz=>fz!=null&&!sites.some(s=>s.vehicle===fz)&&!neueFahrzeuge.has(fz);
-      fahrzeug=emps.map(knStammFahrzeug).find(frei);
-      if(fahrzeug==null)fahrzeug=null;else neueFahrzeuge.add(fahrzeug);
-    }
+    let idx=sites.findIndex(gleich);
+    if(idx<0)idx=sites.findIndex(s=>emps.some(e=>(s.assignments||{})[e]));
+    const fahrzeug=knStammFahrzeug(emps[0]);
+    if(idx<0&&fahrzeug!=null)idx=sites.findIndex(s=>s.vehicle===fahrzeug&&!(s.name||'').trim());
     // Steht schon alles richtig? Dann nichts vorschlagen.
     if(idx>=0&&gleich(sites[idx])&&emps.every(e=>(sites[idx].assignments||{})[e]===zuteilung[e]))return;
     const alterName=idx>=0?(sites[idx].name||'').trim():'';
@@ -2043,7 +1967,7 @@ function knVorschlaegeBauen(tagesDaten,datum){
       :(alterName&&alterName.toLowerCase()!==name.toLowerCase()?' (statt „'+alterName+'“)':'');
     const wer=emps.map(e=>e+(zuteilung[e]!=='X'?' ['+zuteilung[e]+']':'')).join(', ');
     v.push({typ:'einsatz',name,zuteilung,siteIdx:idx<0?null:idx,fahrzeug,rang:knEmpRang(emps[0]),
-      text:wer+' → '+name+zusatz,hinweis:(zeitHinweis[name]||[]).join('\n')});
+      text:wer+' → '+name+zusatz});
   });
   KN_IMMER_ABWESEND.forEach(emp=>{
     if((state.employees||[]).indexOf(emp)<0)return;
@@ -2123,7 +2047,7 @@ function knZeigeVorschlaege(liste,fehler){
       actions:[{label:'Schliessen',cancel:true}]});
     return;
   }
-  const rows=liste.map((x,i)=>`<label class="kn-vorschlag"><input type="checkbox" checked data-vi="${i}"><span>${escHtml(x.text)}${x.hinweis?`<span class="kn-hinweis">${escHtml(x.hinweis)}</span>`:''}</span></label>`).join('');
+  const rows=liste.map((x,i)=>`<label class="kn-vorschlag"><input type="checkbox" checked data-vi="${i}"><span>${escHtml(x.text)}</span></label>`).join('');
   showModal({title:titel,
     content:`${zurueck}<div style="font-size:11px;color:var(--text3);margin-bottom:8px">Nur Angehaktes wird übernommen.</div>
       <div style="max-height:320px;overflow:auto">${rows}</div>${fehlerHtml}`,
