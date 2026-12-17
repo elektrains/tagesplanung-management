@@ -2190,7 +2190,20 @@ function aboRhythmus(a){return ABO_RHYTHMEN[a&&a.rhythmus]||ABO_RHYTHMEN.jaehrli
 function aboNaechste(a){return (a&&(a.naechsteRechnung||a.eroeffnung))||null;}
 function aboIstAktiv(a){return !a||a.aktiv!==false;}
 function aboKunde(a){return (a.firma||'').trim()||[a.name,a.vorname].filter(Boolean).join(', ');}
-function aboTypen(a){const t=[];if(a&&a.loxone)t.push('Loxone');if(a&&a.smartme)t.push('Smart-me');return t;}
+// Smart-me gibt es in mehreren Ausfuehrungen; die Unterauswahl erscheint im
+// Formular erst, wenn Smart-me angehakt ist, und wird beim Abwaehlen geleert.
+const ABO_SMARTME_ARTEN=['ZEV','VEWA','E-Mob'];
+function aboSmartmeArten(a){
+  const l=a&&a.smartmeArt;
+  const arr=Array.isArray(l)?l:(l&&typeof l==='object'?Object.values(l):[]);
+  return ABO_SMARTME_ARTEN.filter(x=>arr.indexOf(x)>=0);
+}
+function aboTypen(a){
+  const t=[];
+  if(a&&a.loxone)t.push('Loxone');
+  if(a&&a.smartme){const art=aboSmartmeArten(a);t.push(art.length?'Smart-me ('+art.join(', ')+')':'Smart-me');}
+  return t;
+}
 function aboFmtKosten(v){const n=Number(v);return v===''||v==null||!isFinite(n)?'—':'CHF '+n.toFixed(2);}
 function aboIstFaellig(a,heute){const n=aboNaechste(a);return aboIstAktiv(a)&&!!n&&n<=heute;}
 
@@ -2320,7 +2333,10 @@ function aboFormContent(a){
   <label class="kn-form-label">Abo-Typ</label>
   <div style="display:flex;gap:16px">
     <label style="font-size:12px;color:var(--text2);display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="aboLoxone"${a.loxone?' checked':''}> Loxone</label>
-    <label style="font-size:12px;color:var(--text2);display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="aboSmartme"${a.smartme?' checked':''}> Smart-me</label>
+    <label style="font-size:12px;color:var(--text2);display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="aboSmartme"${a.smartme?' checked':''} onchange="document.getElementById('aboSmartmeArtBox').style.display=this.checked?'flex':'none'"> Smart-me</label>
+  </div>
+  <div id="aboSmartmeArtBox" style="display:${a.smartme?'flex':'none'};gap:16px;margin:6px 0 0 22px;padding-left:10px;border-left:2px solid var(--blue)">
+    ${ABO_SMARTME_ARTEN.map(x=>`<label style="font-size:12px;color:var(--text2);display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" class="abo-smartme-art" value="${x}"${aboSmartmeArten(a).indexOf(x)>=0?' checked':''}> ${x}</label>`).join('')}
   </div>
   <label class="kn-form-label">Bemerkungen</label>
   <textarea class="modal-input" id="aboBemerkungen" rows="2" placeholder="Bemerkungen (optional)">${escHtml(a.bemerkungen)}</textarea>
@@ -2342,6 +2358,11 @@ function aboReadForm(){
     anlage:document.getElementById('aboAnlage').value.trim(),
     loxone:document.getElementById('aboLoxone').checked,
     smartme:document.getElementById('aboSmartme').checked,
+    smartmeArt:(()=>{
+      if(!document.getElementById('aboSmartme').checked)return null;
+      const l=[...document.querySelectorAll('.abo-smartme-art:checked')].map(c=>c.value);
+      return l.length?l:null;
+    })(),
     pl:document.getElementById('aboPl').value,
     eroeffnung:document.getElementById('aboEroeffnung').value||null,
     kosten:kosten===''?null:Number(kosten),
