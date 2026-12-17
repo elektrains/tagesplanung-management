@@ -2264,7 +2264,7 @@ function renderAboList(){
       <div class="abo-typen">${typen.length?typen.map(t=>`<span class="abo-typ ${t==='Loxone'?'loxone':'smartme'}">${t}</span>`).join(''):'<span class="kn-val">—</span>'}</div>
       <div class="kn-pl">${a.pl==='TH'?'PL: Timo':a.pl==='CB'?'PL: Christoph':escHtml(a.pl)||'—'}</div>
       <div><div class="kn-label">Nächste Rechnung</div><div class="kn-val">${naechste?fmtDate(naechste):'—'}</div><div class="kn-sub">${escHtml(aboRhythmus(a).text)}</div></div>
-      <div><div class="kn-label">Kosten</div><div class="kn-val">${aboFmtKosten(a.kosten)}</div></div>
+      <div><div class="kn-label">Kosten exkl. MwSt</div><div class="kn-val">${aboFmtKosten(a.kosten)}</div></div>
       <div onclick="event.stopPropagation()">${aboIstAktiv(a)&&naechste?`<button class="abo-btn" onclick="aboVerrechnen('${id}')">✓ Verrechnet</button>`:''}</div>
     </div>`;
   }).join('');
@@ -2282,7 +2282,7 @@ function aboVerrechnen(id){
   showModal({title:'Als verrechnet markieren',
     content:`<div style="font-size:12px;color:var(--text2);line-height:1.7">
       <b style="color:var(--text)">${escHtml(aboKunde(a))}</b> — ${escHtml(aboTypen(a).join(' + '))||'—'}<br>
-      Rechnung vom <b style="color:var(--text)">${fmtDate(alt)}</b> über ${aboFmtKosten(a.kosten)} als verrechnet markieren.<br>
+      Rechnung vom <b style="color:var(--text)">${fmtDate(alt)}</b> über ${aboFmtKosten(a.kosten)} exkl. MwSt als verrechnet markieren.<br>
       Nächste Fälligkeit: <b style="color:var(--text)">${fmtDate(neu)}</b> (${escHtml(r.text.toLowerCase())})
     </div>`,
     actions:[{label:'Abbrechen',cancel:true},{label:'Verrechnet',primary:true,action:()=>{
@@ -2312,7 +2312,7 @@ function aboFormContent(a){
       <input class="modal-input" id="aboOrt" value="${escHtml(a.ort)}" placeholder="Ort"></div></div>
     <div><label class="kn-form-label">Anlage</label><input class="modal-input" id="aboAnlage" value="${escHtml(a.anlage)}" placeholder="z.B. Miniserver EFH"></div>
     <div><label class="kn-form-label">Eröffnungsdatum</label><input type="date" class="modal-input" id="aboEroeffnung" value="${a.eroeffnung||''}"></div>
-    <div><label class="kn-form-label">Kosten inkl. MwSt (CHF)</label><input type="number" step="0.05" min="0" class="modal-input" id="aboKosten" value="${escHtml(a.kosten)}" placeholder="0.00"></div>
+    <div><label class="kn-form-label">Kosten exkl. MwSt (CHF)</label><input type="number" step="0.05" min="0" class="modal-input" id="aboKosten" value="${escHtml(a.kosten)}" placeholder="0.00"></div>
     <div><label class="kn-form-label">Wiederholung</label><select class="modal-input" id="aboRhythmus">${aboRhythmusOptions(a.rhythmus||'jaehrlich')}</select></div>
     <div><label class="kn-form-label">Nächste Rechnung</label><input type="date" class="modal-input" id="aboNaechsteRg" value="${a.naechsteRechnung||''}"></div>
     <div><label class="kn-form-label">Zuletzt verrechnet</label><input type="date" class="modal-input" id="aboLetzteRg" value="${a.letzteVerrechnung||''}"></div>
