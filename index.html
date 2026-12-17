@@ -306,6 +306,11 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--t
 .abo-row.abo-faellig .kn-sub,.abo-row.abo-faellig .kn-label{color:rgba(255,255,255,.8);}
 .abo-typen{display:flex;flex-direction:column;gap:3px;align-items:flex-start;}
 .abo-typ{font-size:10px;font-weight:600;padding:2px 8px;border-radius:20px;border:1px solid var(--border2);color:var(--text2);white-space:nowrap;}
+.abo-typ-liste{display:flex;flex-direction:column;gap:4px;}
+.abo-typ-zeile{display:flex;align-items:center;gap:12px;min-height:36px;}
+.abo-typ-wahl{font-size:12px;color:var(--text2);display:flex;align-items:center;gap:6px;cursor:pointer;flex:0 0 100px;}
+.abo-typ-zeile .abo-typ-kosten{flex:0 0 140px;width:140px;padding:6px 10px;}
+.modal-input.abo-total{background:var(--bg2);color:var(--text);font-weight:600;cursor:default;}
 .abo-typ.loxone{background:var(--green-bg);color:var(--green);border-color:var(--green);}
 .abo-typ.smartme{background:var(--blue-bg);color:#fff;border-color:var(--blue);}
 .abo-typ.sim{background:var(--yellow-bg);color:#fff;border-color:var(--yellow);}
@@ -2316,8 +2321,59 @@ function aboRhythmusOptions(sel){
     .map(k=>`<option value="${k}"${k===sel?' selected':''}>${ABO_RHYTHMEN[k].text}</option>`).join('');
 }
 
+const ABO_TYPEN=[
+  {key:'loxone',id:'aboLoxone',label:'Loxone'},
+  {key:'smartme',id:'aboSmartme',label:'Smart-me'},
+  {key:'sim',id:'aboSim',label:'SIM'},
+  {key:'alarm',id:'aboAlarm',label:'Alarm'}
+];
+// Kostenfeld nur bei angehakten Typen; das Total ist die Summe davon.
+function aboTypUmschalten(){
+  ABO_TYPEN.forEach(t=>{
+    const cb=document.getElementById(t.id);
+    const f=document.querySelector('.abo-typ-kosten[data-typ="'+t.key+'"]');
+    if(cb&&f)f.style.display=cb.checked?'block':'none';
+  });
+  const sm=document.getElementById('aboSmartme'),box=document.getElementById('aboSmartmeArtBox');
+  if(sm&&box)box.style.display=sm.checked?'flex':'none';
+  aboTotalRechnen();
+}
+function aboKostenProTyp(){
+  const r={};
+  ABO_TYPEN.forEach(t=>{
+    const cb=document.getElementById(t.id);
+    const f=document.querySelector('.abo-typ-kosten[data-typ="'+t.key+'"]');
+    if(!cb||!cb.checked||!f||f.value==='')return;
+    const n=Number(f.value);
+    if(isFinite(n))r[t.key]=n;
+  });
+  return Object.keys(r).length?r:null;
+}
+// Ohne Betraege pro Typ bleibt das bisherige Total stehen (data-alt), damit
+// alte Abos mit mehreren Typen beim Speichern nicht auf leer fallen.
+function aboTotalRechnen(){
+  const tot=document.getElementById('aboKosten');if(!tot)return;
+  const pro=aboKostenProTyp();
+  const hinweis=document.getElementById('aboKostenHinweis');
+  if(pro){
+    const summe=Object.values(pro).reduce((x,y)=>x+y,0);
+    tot.value=(Math.round(summe*100)/100).toFixed(2);
+  }else{
+    tot.value=tot.dataset.alt||'';
+  }
+  if(hinweis)hinweis.style.display=!pro&&tot.dataset.alt?'block':'none';
+}
+
 function aboFormContent(a){
   a=a||{};
+  // Alte Abos kennen nur das Total. Bei genau einem Typ gehoert es eindeutig
+  // dorthin; bei mehreren bleibt es als Total stehen, bis aufgeteilt ist.
+  const proTyp=Object.assign({},a.kostenProTyp||{});
+  if(!a.kostenProTyp&&a.kosten!=null){
+    const gewaehlt=ABO_TYPEN.filter(t=>a[t.key]);
+    if(gewaehlt.length===1)proTyp[gewaehlt[0].key]=a.kosten;
+  }
+  setTimeout(aboTypUmschalten,0);
   return `
   <div class="kn-form-grid">
     <div><label class="kn-form-label">Firma</label><input class="modal-input" id="aboFirma" value="${escHtml(a.firma)}" placeholder="Firma (optional)"></div>
@@ -2330,21 +2386,21 @@ function aboFormContent(a){
       <input class="modal-input" id="aboOrt" value="${escHtml(a.ort)}" placeholder="Ort"></div></div>
     <div><label class="kn-form-label">Anlage</label><input class="modal-input" id="aboAnlage" value="${escHtml(a.anlage)}" placeholder="z.B. Miniserver EFH"></div>
     <div><label class="kn-form-label">Eröffnungsdatum</label><input type="date" class="modal-input" id="aboEroeffnung" value="${a.eroeffnung||''}"></div>
-    <div><label class="kn-form-label">Kosten exkl. MwSt (CHF)</label><input type="number" step="0.05" min="0" class="modal-input" id="aboKosten" value="${escHtml(a.kosten)}" placeholder="0.00"></div>
+    <div><label class="kn-form-label">Total exkl. MwSt (CHF)</label><input type="number" class="modal-input abo-total" id="aboKosten" value="${escHtml(a.kosten)}" data-alt="${a.kostenProTyp?'':escHtml(a.kosten)}" placeholder="0.00" readonly tabindex="-1" title="Summe der Kosten pro Abo-Typ"></div>
     <div><label class="kn-form-label">Wiederholung</label><select class="modal-input" id="aboRhythmus">${aboRhythmusOptions(a.rhythmus||'jaehrlich')}</select></div>
     <div><label class="kn-form-label">Nächste Rechnung</label><input type="date" class="modal-input" id="aboNaechsteRg" value="${a.naechsteRechnung||''}"></div>
     <div><label class="kn-form-label">Zuletzt verrechnet</label><input type="date" class="modal-input" id="aboLetzteRg" value="${a.letzteVerrechnung||''}"></div>
   </div>
-  <label class="kn-form-label">Abo-Typ</label>
-  <div style="display:flex;gap:16px">
-    <label style="font-size:12px;color:var(--text2);display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="aboLoxone"${a.loxone?' checked':''}> Loxone</label>
-    <label style="font-size:12px;color:var(--text2);display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="aboSmartme"${a.smartme?' checked':''} onchange="document.getElementById('aboSmartmeArtBox').style.display=this.checked?'flex':'none'"> Smart-me</label>
-    <label style="font-size:12px;color:var(--text2);display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="aboSim"${a.sim?' checked':''}> SIM</label>
-    <label style="font-size:12px;color:var(--text2);display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="aboAlarm"${a.alarm?' checked':''}> Alarm</label>
+  <label class="kn-form-label">Abo-Typ und Kosten exkl. MwSt (CHF)</label>
+  <div class="abo-typ-liste">
+    ${ABO_TYPEN.map(t=>`<div class="abo-typ-zeile">
+      <label class="abo-typ-wahl"><input type="checkbox" id="${t.id}"${a[t.key]?' checked':''} onchange="aboTypUmschalten()"> ${t.label}</label>
+      <input type="number" step="0.05" min="0" class="modal-input abo-typ-kosten" data-typ="${t.key}" value="${escHtml(proTyp[t.key])}" placeholder="0.00" oninput="aboTotalRechnen()" style="display:${a[t.key]?'block':'none'}">
+    </div>${t.key==='smartme'?`<div id="aboSmartmeArtBox" style="display:${a.smartme?'flex':'none'};gap:16px;margin:0 0 4px 22px;padding-left:10px;border-left:2px solid var(--blue)">
+      ${ABO_SMARTME_ARTEN.map(x=>`<label style="font-size:12px;color:var(--text2);display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" class="abo-smartme-art" value="${x}"${aboSmartmeArten(a).indexOf(x)>=0?' checked':''}> ${x}</label>`).join('')}
+    </div>`:''}`).join('')}
   </div>
-  <div id="aboSmartmeArtBox" style="display:${a.smartme?'flex':'none'};gap:16px;margin:6px 0 0 22px;padding-left:10px;border-left:2px solid var(--blue)">
-    ${ABO_SMARTME_ARTEN.map(x=>`<label style="font-size:12px;color:var(--text2);display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" class="abo-smartme-art" value="${x}"${aboSmartmeArten(a).indexOf(x)>=0?' checked':''}> ${x}</label>`).join('')}
-  </div>
+  <div id="aboKostenHinweis" style="display:none;margin-top:4px;font-size:11px;color:var(--yellow)">Bisher ist nur das Total erfasst. Sobald Beträge pro Typ eingetragen sind, rechnet sich das Total daraus.</div>
   <label class="kn-form-label">Bemerkungen</label>
   <textarea class="modal-input" id="aboBemerkungen" rows="2" placeholder="Bemerkungen (optional)">${escHtml(a.bemerkungen)}</textarea>
   <div style="margin-top:12px">
@@ -2367,6 +2423,7 @@ function aboReadForm(){
     smartme:document.getElementById('aboSmartme').checked,
     sim:document.getElementById('aboSim').checked,
     alarm:document.getElementById('aboAlarm').checked,
+    kostenProTyp:aboKostenProTyp(),
     smartmeArt:(()=>{
       if(!document.getElementById('aboSmartme').checked)return null;
       const l=[...document.querySelectorAll('.abo-smartme-art:checked')].map(c=>c.value);
