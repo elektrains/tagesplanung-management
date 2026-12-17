@@ -2468,10 +2468,33 @@ function editAbo(id){
     db.ref('abos/'+id).update(data).catch(e=>showToast('Fehler: '+e.message,'error'));
     closeModal();
   };
+  // Loeschen ist endgueltig. Meist ist "gekuendigt" gemeint - darum fragt ein
+  // eigener Dialog nach, bietet Kuendigen an und loescht erst nach Haekchen.
   const del=()=>{
-    if(!confirm('Service-Abo unwiderruflich löschen?'))return;
-    db.ref('abos/'+id).remove().catch(e=>showToast('Fehler: '+e.message,'error'));
-    closeModal();
+    const kuendigen=()=>{
+      db.ref('abos/'+id).update({aktiv:false})
+        .then(()=>showToast('✓ Abo gekündigt – steht jetzt unter „Gekündigt“','success'))
+        .catch(e=>showToast('Fehler: '+e.message,'error'));
+      closeModal();
+    };
+    const loeschen=()=>{
+      if(!document.getElementById('aboLoeschenOk')?.checked)return;
+      db.ref('abos/'+id).remove()
+        .then(()=>showToast('Abo gelöscht','success'))
+        .catch(e=>showToast('Fehler: '+e.message,'error'));
+      closeModal();
+    };
+    showModal({title:'Service-Abo löschen?',
+      content:`<div style="font-size:13px;color:var(--text2);line-height:1.6">
+        <b style="color:var(--text)">${escHtml(aboKunde(a))}</b> wird endgültig gelöscht und lässt sich nicht wiederherstellen.<br><br>
+        Hat der Kunde gekündigt? Dann <b style="color:var(--text)">Kündigen</b> wählen: Das Abo kommt unter „Gekündigt“ und alle Angaben bleiben erhalten.</div>
+        <label style="margin-top:14px;font-size:12px;color:var(--text2);display:flex;align-items:center;gap:6px;cursor:pointer">
+          <input type="checkbox" id="aboLoeschenOk"> Ja, ich will dieses Abo endgültig löschen</label>`,
+      actions:[{label:'Zurück',action:()=>editAbo(id)},{label:'Kündigen',action:kuendigen},{label:'Endgültig löschen',danger:true,action:loeschen}]});
+    const zur=document.getElementById('mBtnZurück');if(zur)zur.className='btn-cancel';
+    const btn=document.getElementById('mBtnEndgültiglöschen'), ok=document.getElementById('aboLoeschenOk');
+    if(btn&&ok){btn.disabled=true;btn.style.opacity='.4';
+      ok.onchange=()=>{btn.disabled=!ok.checked;btn.style.opacity=ok.checked?'1':'.4';};}
   };
   showModal({title:'Service-Abo bearbeiten',content:aboFormContent(a),
     actions:[{label:'Löschen',action:del,danger:true},{label:'Abbrechen',cancel:true},{label:'Speichern',primary:true,action:save}]});
