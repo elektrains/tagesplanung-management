@@ -309,6 +309,8 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--t
 .abo-typ.loxone{background:var(--green-bg);color:var(--green);border-color:var(--green);}
 .abo-typ.smartme{background:var(--blue-bg);color:#fff;border-color:var(--blue);}
 .abo-typ.sim{background:var(--yellow-bg);color:#fff;border-color:var(--yellow);}
+/* Violett statt Rot: Rot heisst in der Abo-Liste "faellig" */
+.abo-typ.alarm{background:rgba(168,85,247,0.55);color:#fff;border-color:#a855f7;}
 .abo-btn{background:var(--bg3);border:1px solid var(--border2);color:var(--text2);border-radius:6px;padding:6px 10px;font-size:11px;font-family:inherit;cursor:pointer;white-space:nowrap;transition:all .15s;}
 .abo-btn:hover{border-color:var(--accent);color:var(--text);}
 .abo-row.abo-faellig .abo-btn{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.45);color:#fff;}
@@ -2162,7 +2164,7 @@ function knPruefTagOeffnen(k){
 }
 
 // ===== SERVICE-ABOS =====
-// Loxone, Smart-me und SIM laufen als Abo mit festem Rhythmus. Ein Abo ist fällig,
+// Loxone, Smart-me, SIM und Alarm laufen als Abo mit festem Rhythmus. Ein Abo ist fällig,
 // sobald das nächste Rechnungsdatum erreicht ist — dann wird die Zeile rot und
 // zählt im roten Punkt oben im Menü mit.
 const ABO_RHYTHMEN={
@@ -2204,6 +2206,7 @@ function aboTypen(a){
   if(a&&a.loxone)t.push('Loxone');
   if(a&&a.smartme){const art=aboSmartmeArten(a);t.push(art.length?'Smart-me ('+art.join(', ')+')':'Smart-me');}
   if(a&&a.sim)t.push('SIM');
+  if(a&&a.alarm)t.push('Alarm');
   return t;
 }
 function aboFmtKosten(v){const n=Number(v);return v===''||v==null||!isFinite(n)?'—':'CHF '+n.toFixed(2);}
@@ -2276,7 +2279,7 @@ function renderAboList(){
         <div class="kn-sub">${escHtml(anschrift)}</div>
       </div>
       <div><div class="kn-label">Anlage</div><div class="kn-val">${escHtml(a.anlage)||'—'}</div></div>
-      <div class="abo-typen">${typen.length?typen.map(t=>`<span class="abo-typ ${t==='Loxone'?'loxone':t==='SIM'?'sim':'smartme'}">${t}</span>`).join(''):'<span class="kn-val">—</span>'}</div>
+      <div class="abo-typen">${typen.length?typen.map(t=>`<span class="abo-typ ${t==='Loxone'?'loxone':t==='SIM'?'sim':t==='Alarm'?'alarm':'smartme'}">${t}</span>`).join(''):'<span class="kn-val">—</span>'}</div>
       <div class="kn-pl">${a.pl==='TH'?'PL: Timo':a.pl==='CB'?'PL: Christoph':escHtml(a.pl)||'—'}</div>
       <div><div class="kn-label">Nächste Rechnung</div><div class="kn-val">${naechste?fmtDate(naechste):'—'}</div><div class="kn-sub">${escHtml(aboRhythmus(a).text)}</div></div>
       <div><div class="kn-label">Kosten exkl. MwSt</div><div class="kn-val">${aboFmtKosten(a.kosten)}</div></div>
@@ -2337,6 +2340,7 @@ function aboFormContent(a){
     <label style="font-size:12px;color:var(--text2);display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="aboLoxone"${a.loxone?' checked':''}> Loxone</label>
     <label style="font-size:12px;color:var(--text2);display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="aboSmartme"${a.smartme?' checked':''} onchange="document.getElementById('aboSmartmeArtBox').style.display=this.checked?'flex':'none'"> Smart-me</label>
     <label style="font-size:12px;color:var(--text2);display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="aboSim"${a.sim?' checked':''}> SIM</label>
+    <label style="font-size:12px;color:var(--text2);display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="aboAlarm"${a.alarm?' checked':''}> Alarm</label>
   </div>
   <div id="aboSmartmeArtBox" style="display:${a.smartme?'flex':'none'};gap:16px;margin:6px 0 0 22px;padding-left:10px;border-left:2px solid var(--blue)">
     ${ABO_SMARTME_ARTEN.map(x=>`<label style="font-size:12px;color:var(--text2);display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" class="abo-smartme-art" value="${x}"${aboSmartmeArten(a).indexOf(x)>=0?' checked':''}> ${x}</label>`).join('')}
@@ -2362,6 +2366,7 @@ function aboReadForm(){
     loxone:document.getElementById('aboLoxone').checked,
     smartme:document.getElementById('aboSmartme').checked,
     sim:document.getElementById('aboSim').checked,
+    alarm:document.getElementById('aboAlarm').checked,
     smartmeArt:(()=>{
       if(!document.getElementById('aboSmartme').checked)return null;
       const l=[...document.querySelectorAll('.abo-smartme-art:checked')].map(c=>c.value);
@@ -2380,7 +2385,7 @@ function aboReadForm(){
 
 function aboPruefeForm(data){
   if(!data.firma&&!data.name){showToast('Bitte Firma oder Name eingeben','error');return false;}
-  if(!data.loxone&&!data.smartme&&!data.sim){showToast('Bitte Loxone, Smart-me oder SIM ankreuzen','error');return false;}
+  if(!data.loxone&&!data.smartme&&!data.sim&&!data.alarm){showToast('Bitte mindestens einen Abo-Typ ankreuzen','error');return false;}
   if(!data.naechsteRechnung)data.naechsteRechnung=data.eroeffnung;
   return true;
 }
